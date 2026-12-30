@@ -3,6 +3,7 @@ import { Clock, MapPin, Phone } from 'lucide-react';
 import { STORE_INFO } from '../data/seed.ts';
 import { buildWhatsAppUrl } from '../lib/format.ts';
 import { useStore } from '../store/useStore.ts';
+import { BrandLogo } from './BrandLogo.tsx';
 
 export const Footer: React.FC = () => {
   const { setActiveView, setSelectedCategory } = useStore();
@@ -12,13 +13,8 @@ export const Footer: React.FC = () => {
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-3">
           <div>
-            <p className="font-display text-2xl font-semibold text-[#FFFBF5]">
-              {STORE_INFO.shortName}
-            </p>
-            <p className="mt-1 text-xs text-[#FBBF24]">
-              Sweets & Home Foods · Bakery · Juice Bar
-            </p>
-            <p className="mt-3 text-sm leading-relaxed text-[#F7EFE2]/80 max-w-sm">
+            <BrandLogo size="lg" variant="light" showSubtitle />
+            <p className="mt-4 text-sm leading-relaxed text-[#F7EFE2]/80 max-w-sm">
               {STORE_INFO.tagline}
             </p>
           </div>

@@ -1,17 +1,31 @@
 import React from 'react';
-import { Home, ShoppingBag, Package, User, UtensilsCrossed } from 'lucide-react';
+import {
+  Grid3X3,
+  Home,
+  Package,
+  Search,
+  ShoppingBag,
+} from 'lucide-react';
 import { useStore, type AppView } from '../store/useStore.ts';
 
-export const BottomNav: React.FC = () => {
+interface BottomNavProps {
+  onFocusSearch: () => void;
+}
+
+export const BottomNav: React.FC<BottomNavProps> = ({ onFocusSearch }) => {
   const { activeView, setActiveView, cart, setCartOpen } = useStore();
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
-  const tabs: { id: AppView | 'cart'; label: string; icon: React.ReactNode }[] = [
+  const tabs: {
+    id: AppView | 'search' | 'cart';
+    label: string;
+    icon: React.ReactNode;
+  }[] = [
     { id: 'home', label: 'Home', icon: <Home className="h-5 w-5" /> },
-    { id: 'menu', label: 'Menu', icon: <UtensilsCrossed className="h-5 w-5" /> },
-    { id: 'cart', label: 'Cart', icon: <ShoppingBag className="h-5 w-5" /> },
+    { id: 'menu', label: 'Categories', icon: <Grid3X3 className="h-5 w-5" /> },
+    { id: 'search', label: 'Search', icon: <Search className="h-5 w-5" /> },
     { id: 'orders', label: 'Orders', icon: <Package className="h-5 w-5" /> },
-    { id: 'profile', label: 'Profile', icon: <User className="h-5 w-5" /> },
+    { id: 'cart', label: 'Cart', icon: <ShoppingBag className="h-5 w-5" /> },
   ];
 
   return (
@@ -19,9 +33,10 @@ export const BottomNav: React.FC = () => {
       aria-label="Mobile navigation"
       className="fixed right-0 bottom-0 left-0 z-40 border-t border-[#291B12]/10 bg-[#FFFBF5]/95 backdrop-blur-md md:hidden pb-safe"
     >
-      <div className="grid grid-cols-5 h-15 items-center">
+      <div className="grid grid-cols-5 h-15 items-center px-1">
         {tabs.map((tab) => {
-          const isActive = tab.id !== 'cart' && activeView === tab.id;
+          const isActive =
+            tab.id !== 'cart' && tab.id !== 'search' && activeView === tab.id;
           return (
             <button
               key={tab.id}
@@ -29,23 +44,30 @@ export const BottomNav: React.FC = () => {
               onClick={() => {
                 if (tab.id === 'cart') {
                   setCartOpen(true);
+                } else if (tab.id === 'search') {
+                  setActiveView('menu');
+                  window.setTimeout(onFocusSearch, 120);
                 } else {
                   setActiveView(tab.id);
                 }
               }}
               className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors cursor-pointer ${
-                isActive ? 'text-[#D97706]' : 'text-[#6B5344]'
+                isActive ? 'text-[#B45309]' : 'text-[#6B5344]'
               }`}
             >
-              <span className="relative">
+              <span
+                className={`relative flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                  isActive ? 'bg-[#FEF3C7]' : ''
+                }`}
+              >
                 {tab.icon}
                 {tab.id === 'cart' && itemCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#D97706] px-1 text-[10px] font-bold text-white tabular-nums">
+                  <span className="absolute -top-1 right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#BE185D] px-1 text-[10px] font-bold text-white tabular-nums">
                     {itemCount}
                   </span>
                 )}
               </span>
-              <span className="text-[11px] font-medium whitespace-nowrap">
+              <span className="text-[10px] font-semibold whitespace-nowrap">
                 {tab.label}
               </span>
             </button>

@@ -2,25 +2,18 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
-  Clock,
-  CreditCard,
-  MapPin,
+  Edit3,
+  Gift,
+  MessageCircle,
   Minus,
   Plus,
   ShoppingBag,
+  Sparkles,
   Tag,
   Trash2,
   X,
 } from 'lucide-react';
-import type {
-  Address,
-  Coupon,
-  DeliverySlotType,
-  DeliveryZone,
-  Order,
-  PaymentMethod,
-  UpiApp,
-} from '../types.ts';
+import type { CartItem, Coupon, DeliveryZone, Product } from '../types.ts';
 import { STORE_INFO } from '../data/seed.ts';
 import { useStore } from '../store/useStore.ts';
 import { buildCustomizationSummary, formatINR } from '../lib/format.ts';
@@ -29,65 +22,49 @@ import { FoodImage } from './VegMark.tsx';
 interface CartDrawerProps {
   coupons: Coupon[];
   zones: DeliveryZone[];
-  onOrderPlaced: (order: Order) => void;
+  products: Product[];
+  onEditItem: (product: Product, item: CartItem) => void;
 }
-
-const SCHEDULE_SLOTS = [
-  'Today, 12:30 PM – 1:30 PM',
-  'Today, 4:00 PM – 5:00 PM',
-  'Today, 6:30 PM – 7:30 PM',
-  'Tomorrow, 10:00 AM – 11:00 AM',
-  'Tomorrow, 5:00 PM – 6:00 PM',
-];
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   coupons,
   zones,
-  onOrderPlaced,
+  products,
+  onEditItem,
 }) => {
   const {
     cart,
     cartOpen,
     setCartOpen,
     updateQuantity,
+    updateCartItemMeta,
     removeFromCart,
-    clearCart,
     appliedCoupon,
     setAppliedCoupon,
     selectedPincode,
     selectedArea,
-    setLocation,
-    user,
+    loyaltyPoints,
     setActiveView,
-    setTrackedOrderId,
   } = useStore();
 
-  const [step, setStep] = useState<'cart' | 'checkout'>('cart');
   const [couponInput, setCouponInput] = useState('');
   const [couponMsg, setCouponMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
-  const [recipientName, setRecipientName] = useState(user?.name || '');
-  const [phone, setPhone] = useState(user?.phone || '');
-  const [line1, setLine1] = useState(user?.addresses[0]?.line1 || '');
-  const [landmark, setLandmark] = useState(user?.addresses[0]?.landmark || '');
-  const [pincode, setPincode] = useState(selectedPincode || '533103');
-  const [instructions, setInstructions] = useState('');
-  const [deliverySlot, setDeliverySlot] = useState<DeliverySlotType>('Express');
-  const [scheduledTime, setScheduledTime] = useState(SCHEDULE_SLOTS[1]);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
-  const [upiApp, setUpiApp] = useState<UpiApp>('PhonePe');
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
 
   const subtotal = useMemo(
     () => cart.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0),
     [cart]
   );
+  const giftWrapFee = useMemo(
+    () => cart.reduce((sum, i) => sum + (i.giftWrap ? 25 * i.quantity : 0), 0),
+    [cart]
+  );
 
   const activeZone = useMemo(
-    () => zones.find((z) => z.pincode === pincode.trim() && z.active),
-    [zones, pincode]
+    () => zones.find((z) => z.pincode === selectedPincode.trim() && z.active),
+    [zones, selectedPincode]
   );
 
   const discountAmount = appliedCoupon
@@ -102,15 +79,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       : subtotal >= freeThreshold
       ? 0
       : activeZone?.deliveryFee ?? 30;
-  const taxable = Math.max(0, subtotal - discountAmount);
+  const taxable = Math.max(0, subtotal + giftWrapFee - discountAmount);
   const taxAmount = Math.round(taxable * STORE_INFO.gstRate);
   const totalAmount = taxable + taxAmount + deliveryFee;
-
-  const handleClose = () => {
-    setCartOpen(false);
-    setErrorMsg('');
-    window.setTimeout(() => setStep('cart'), 200);
-  };
+  const pointsToEarn = Math.max(10, Math.floor(totalAmount / 25));
 
   const applyCouponCode = async (rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
@@ -142,113 +114,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   };
 
-  const fillAddress = (addr: Address) => {
-    setRecipientName(addr.recipientName);
-    setPhone(addr.phone);
-    setLine1(addr.line1);
-    setLandmark(addr.landmark || '');
-    setPincode(addr.pincode);
-    setLocation(addr.pincode, addr.area);
-  };
+  const whatsappSummaryUrl = useMemo(() => {
+    const lines = cart.map(
+      (i) =>
+        `• ${i.quantity}x ${i.name} (${i.variantLabel})${i.giftWrap ? ' [Gift Wrap]' : ''} — ${formatINR(i.unitPrice * i.quantity)}`
+    );
+    const msg = `Namaste Sri Kothapalli Sweets! I'd like to inquire/order:\n${lines.join('\n')}\nEstimated Total: ${formatINR(totalAmount)}\nArea: ${selectedArea} (${selectedPincode})`;
+    return `https://wa.me/${STORE_INFO.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
+  }, [cart, totalAmount, selectedArea, selectedPincode]);
 
-  const handleProceedCheckout = () => {
-    setRecipientName((prev) => prev || user?.name || '');
-    setPhone((prev) => prev || user?.phone || '');
-    if (!line1 && user?.addresses[0]) {
-      fillAddress(user.addresses[0]);
-    } else {
-      setPincode(selectedPincode);
-    }
-    setErrorMsg('');
-    setStep('checkout');
-  };
-
-  const handlePlaceOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-    if (!recipientName.trim() || phone.replace(/\D/g, '').length < 10) {
-      setErrorMsg('Please enter your name and a valid 10-digit mobile number.');
-      return;
-    }
-    if (!line1.trim()) {
-      setErrorMsg('Please enter your house/flat number and street address.');
-      return;
-    }
-    if (!activeZone) {
-      setErrorMsg(
-        `Pincode ${pincode} is outside our Rajamahendravaram delivery zones. Try 533103, 533101, 533102, 533104, 533105, 533106, or 533107.`
-      );
-      return;
-    }
-    if (subtotal < activeZone.minOrderValue) {
-      setErrorMsg(
-        `Minimum order for ${activeZone.areaName} (${activeZone.pincode}) is ${formatINR(
-          activeZone.minOrderValue
-        )}.`
-      );
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id,
-          customerName: recipientName.trim(),
-          customerPhone: phone.trim(),
-          items: cart.map((c) => ({
-            productId: c.productId,
-            name: c.name,
-            variantLabel: c.variantLabel,
-            unitPrice: c.unitPrice,
-            quantity: c.quantity,
-            lineTotal: c.unitPrice * c.quantity,
-            image: c.image,
-            categorySlug: c.categorySlug,
-            customizationSummary: buildCustomizationSummary(
-              c.juiceOptions,
-              c.cakeOptions
-            ),
-          })),
-          couponCode: appliedCoupon?.code,
-          deliverySlot,
-          scheduledTime: deliverySlot === 'Scheduled' ? scheduledTime : undefined,
-          paymentMethod,
-          upiApp: paymentMethod === 'UPI' ? upiApp : undefined,
-          instructions: instructions.trim() || undefined,
-          address: {
-            id: `addr-${Date.now()}`,
-            label: 'Home',
-            recipientName: recipientName.trim(),
-            phone: phone.trim(),
-            line1: line1.trim(),
-            landmark: landmark.trim() || undefined,
-            area: activeZone.areaName,
-            city: 'Rajamahendravaram',
-            pincode: activeZone.pincode,
-          },
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Could not place order.');
-        setSubmitting(false);
-        return;
-      }
-      setLocation(activeZone.pincode, activeZone.areaName);
-      clearCart();
-      setTrackedOrderId(data.id);
-      onOrderPlaced(data as Order);
-      setCartOpen(false);
-      setStep('cart');
-      setActiveView('orders');
-    } catch {
-      setErrorMsg('Network error placing order. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
+  const handleGoCheckout = () => {
+    setCartOpen(false);
+    setActiveView('checkout');
   };
 
   return (
@@ -259,7 +136,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={handleClose}
+            onClick={() => setCartOpen(false)}
             className="absolute inset-0 bg-[#1D120B]/55 backdrop-blur-[2px]"
           />
 
@@ -267,24 +144,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
             className="relative z-10 flex h-full w-full max-w-md flex-col bg-[#FFFBF5] shadow-2xl border-l border-[#291B12]/10"
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-[#291B12]/10 px-5 py-4 bg-white">
               <div>
                 <h2 className="font-display text-xl font-semibold text-[#291B12]">
-                  {step === 'cart' ? 'Your Basket' : 'Checkout'}
+                  Your Basket
                 </h2>
                 <p className="text-xs text-[#6B5344]">
-                  {step === 'cart'
-                    ? `${cart.reduce((s, i) => s + i.quantity, 0)} items · ${selectedArea}`
-                    : `Delivering to ${pincode || selectedPincode}`}
+                  {cart.reduce((s, i) => s + i.quantity, 0)} items · {selectedArea}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={handleClose}
+                onClick={() => setCartOpen(false)}
                 aria-label="Close cart"
                 className="flex h-9 w-9 items-center justify-center rounded-full text-[#291B12] hover:bg-[#F7EFE2] cursor-pointer"
               >
@@ -294,7 +169,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
             {cart.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#F7EFE2] text-[#D97706]">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#FEF3C7] text-[#D97706]">
                   <ShoppingBag className="h-7 w-7" />
                 </div>
                 <h3 className="mt-4 font-display text-xl font-semibold text-[#291B12]">
@@ -306,7 +181,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    handleClose();
+                    setCartOpen(false);
                     setActiveView('menu');
                   }}
                   className="mt-6 rounded-lg bg-[#D97706] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#B45309] cursor-pointer"
@@ -314,26 +189,26 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   Browse Full Menu
                 </button>
               </div>
-            ) : step === 'cart' ? (
+            ) : (
               <>
                 {/* Free delivery progress */}
-                <div className="border-b border-[#291B12]/10 bg-[#F7EFE2]/60 px-5 py-3">
+                <div className="border-b border-[#291B12]/10 bg-[#F0FDF4] px-5 py-3">
                   <div className="flex items-center justify-between text-xs font-medium text-[#291B12]">
                     {remainingForFree === 0 ? (
                       <span className="inline-flex items-center gap-1.5 text-[#15803D] font-semibold">
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        You unlocked Free Delivery across Rajahmundry
+                        Free Delivery unlocked in Rajahmundry!
                       </span>
                     ) : (
                       <span>
                         Add <strong className="tabular-nums">{formatINR(remainingForFree)}</strong> more for Free Delivery
                       </span>
                     )}
-                    <span className="tabular-nums text-[#6B5344]">{progressPct}%</span>
+                    <span className="tabular-nums text-[#15803D] font-semibold">{progressPct}%</span>
                   </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#291B12]/10">
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#15803D]/15">
                     <div
-                      className="h-full rounded-full bg-[#15803D] transition-all duration-300"
+                      className="h-full rounded-full bg-[#16A34A] transition-all duration-300"
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>
@@ -347,57 +222,127 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         item.juiceOptions,
                         item.cakeOptions
                       );
+                      const matchedProd = products.find((p) => p.id === item.productId);
                       return (
-                        <li key={item.cartKey} className="flex gap-3.5 py-3.5 first:pt-0">
-                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-[#F7EFE2]">
-                            <FoodImage
-                              src={item.image}
-                              alt={item.name}
-                              className="h-full w-full object-cover"
-                            />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-start justify-between gap-2">
-                              <h4 className="text-sm font-semibold text-[#291B12] truncate">
-                                {item.name}
-                              </h4>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${item.name}`}
-                                onClick={() => removeFromCart(item.cartKey)}
-                                className="p-0.5 text-[#6B5344] hover:text-red-700 cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                        <li key={item.cartKey} className="py-3.5 first:pt-0">
+                          <div className="flex gap-3.5">
+                            <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#F7EFE2]">
+                              <FoodImage
+                                src={item.image}
+                                alt={item.name}
+                                className="h-full w-full object-cover"
+                              />
                             </div>
-                            <p className="text-xs text-[#6B5344]">
-                              {item.variantLabel}
-                              {summary ? ` · ${summary}` : ''}
-                            </p>
-                            <div className="mt-2 flex items-center justify-between">
-                              <div className="inline-flex items-center rounded-md border border-[#291B12]/15 bg-white">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-start justify-between gap-2">
+                                <h4 className="text-sm font-semibold text-[#291B12] truncate">
+                                  {item.name}
+                                </h4>
                                 <button
                                   type="button"
-                                  onClick={() => updateQuantity(item.cartKey, -1)}
-                                  className="flex h-7 w-7 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] cursor-pointer"
+                                  aria-label={`Remove ${item.name}`}
+                                  onClick={() => removeFromCart(item.cartKey)}
+                                  className="p-0.5 text-[#6B5344] hover:text-red-700 cursor-pointer"
                                 >
-                                  <Minus className="h-3 w-3" />
-                                </button>
-                                <span className="min-w-[22px] text-center text-xs font-bold tabular-nums">
-                                  {item.quantity}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => updateQuantity(item.cartKey, 1)}
-                                  className="flex h-7 w-7 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] cursor-pointer"
-                                >
-                                  <Plus className="h-3 w-3" />
+                                  <Trash2 className="h-3.5 w-3.5" />
                                 </button>
                               </div>
-                              <span className="text-sm font-bold text-[#291B12] tabular-nums">
-                                {formatINR(item.unitPrice * item.quantity)}
-                              </span>
+                              <p className="text-xs text-[#6B5344]">
+                                {item.variantLabel}
+                                {summary ? ` · ${summary}` : ''}
+                                {item.cakeOptions?.preferredSlot
+                                  ? ` · ${item.cakeOptions.preferredSlot}`
+                                  : ''}
+                              </p>
+                              {item.giftWrap && (
+                                <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#BE185D]">
+                                  <Gift className="h-3 w-3" />
+                                  Festive Gift Wrap (+₹25 each)
+                                </p>
+                              )}
+
+                              <div className="mt-2 flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                  <div className="inline-flex items-center rounded-md border border-[#291B12]/15 bg-white">
+                                    <button
+                                      type="button"
+                                      onClick={() => updateQuantity(item.cartKey, -1)}
+                                      className="flex h-7 w-7 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] cursor-pointer"
+                                    >
+                                      <Minus className="h-3 w-3" />
+                                    </button>
+                                    <span className="min-w-[22px] text-center text-xs font-bold tabular-nums">
+                                      {item.quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateQuantity(item.cartKey, 1)}
+                                      className="flex h-7 w-7 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] cursor-pointer"
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                    </button>
+                                  </div>
+
+                                  {matchedProd && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCartOpen(false);
+                                        onEditItem(matchedProd, item);
+                                      }}
+                                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309] hover:underline cursor-pointer"
+                                    >
+                                      <Edit3 className="h-3 w-3" />
+                                      Edit
+                                    </button>
+                                  )}
+                                </div>
+
+                                <span className="text-sm font-bold text-[#291B12] tabular-nums">
+                                  {formatINR(
+                                    (item.unitPrice + (item.giftWrap ? 25 : 0)) *
+                                      item.quantity
+                                  )}
+                                </span>
+                              </div>
                             </div>
+                          </div>
+
+                          {/* Item-level kitchen / gift note toggle */}
+                          <div className="mt-2 pl-[78px]">
+                            {editingNoteKey === item.cartKey ? (
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  maxLength={100}
+                                  value={item.kitchenNote || ''}
+                                  onChange={(e) =>
+                                    updateCartItemMeta(item.cartKey, {
+                                      kitchenNote: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Note for kitchen or gift card..."
+                                  className="flex-1 rounded-md border border-[#291B12]/15 bg-white px-2.5 py-1 text-[11px] focus:border-[#D97706] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingNoteKey(null)}
+                                  className="rounded-md bg-[#291B12] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                                >
+                                  Done
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setEditingNoteKey(item.cartKey)}
+                                className="text-[11px] text-[#6B5344] hover:text-[#291B12] underline cursor-pointer"
+                              >
+                                {item.kitchenNote
+                                  ? `Note: "${item.kitchenNote}"`
+                                  : '+ Add kitchen / gift note'}
+                              </button>
+                            )}
                           </div>
                         </li>
                       );
@@ -406,9 +351,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                   {/* Coupon section */}
                   <div className="rounded-xl border border-[#291B12]/10 bg-white p-4">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#291B12] mb-2">
-                      <Tag className="h-3.5 w-3.5 text-[#D97706]" />
-                      Apply Coupon Code
+                    <div className="flex items-center justify-between text-xs font-semibold text-[#291B12] mb-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Tag className="h-3.5 w-3.5 text-[#D97706]" />
+                        Offers & Promo Code
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#7F1D1D]">
+                        <Sparkles className="h-3 w-3 text-[#F59E0B]" />
+                        {loyaltyPoints} pts available
+                      </span>
                     </div>
                     <div className="flex gap-2">
                       <input
@@ -477,6 +428,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         {formatINR(subtotal)}
                       </span>
                     </div>
+                    {giftWrapFee > 0 && (
+                      <div className="flex justify-between text-[#6B5344]">
+                        <span>Festive Gift Wrap</span>
+                        <span className="tabular-nums text-[#291B12] font-medium">
+                          {formatINR(giftWrapFee)}
+                        </span>
+                      </div>
+                    )}
                     {discountAmount > 0 && (
                       <div className="flex justify-between text-[#15803D]">
                         <span>Coupon Discount ({appliedCoupon?.code})</span>
@@ -498,250 +457,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </span>
                     </div>
                     <div className="flex justify-between border-t border-[#291B12]/10 pt-2.5 text-base font-bold text-[#291B12]">
-                      <span>To Pay</span>
+                      <span>Estimated Total</span>
                       <span className="tabular-nums">{formatINR(totalAmount)}</span>
                     </div>
+                    <p className="text-[11px] text-[#15803D] font-medium">
+                      Earn +{pointsToEarn} loyalty points on this order · Redeem points at checkout
+                    </p>
                   </div>
                 </div>
 
-                <div className="border-t border-[#291B12]/10 bg-white p-5 pb-safe">
+                {/* Footer CTAs */}
+                <div className="border-t border-[#291B12]/10 bg-white p-5 pb-safe space-y-2.5">
                   <button
                     type="button"
-                    onClick={handleProceedCheckout}
+                    onClick={handleGoCheckout}
                     className="w-full h-12 rounded-xl bg-[#D97706] text-sm font-semibold text-white hover:bg-[#B45309] active:scale-[0.98] transition-all cursor-pointer tabular-nums"
                   >
-                    Proceed to Checkout · {formatINR(totalAmount)}
+                    Proceed to Secure Checkout · {formatINR(totalAmount)}
                   </button>
+                  <a
+                    href={whatsappSummaryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex w-full h-10 items-center justify-center gap-2 rounded-xl border border-[#15803D]/30 bg-[#F0FDF4] text-xs font-semibold text-[#15803D] hover:bg-[#DCFCE7] transition-colors"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    Order / Bulk Inquiry on WhatsApp
+                  </a>
                 </div>
               </>
-            ) : (
-              <form
-                onSubmit={handlePlaceOrder}
-                className="flex flex-1 flex-col overflow-hidden"
-              >
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-                  <button
-                    type="button"
-                    onClick={() => setStep('cart')}
-                    className="text-xs font-semibold text-[#B45309] hover:underline cursor-pointer"
-                  >
-                    ← Back to basket
-                  </button>
-
-                  {/* Saved addresses */}
-                  {user && user.addresses.length > 0 && (
-                    <div>
-                      <p className="text-xs font-semibold text-[#291B12] mb-2">
-                        Saved Addresses
-                      </p>
-                      <div className="flex flex-col gap-2">
-                        {user.addresses.map((addr) => (
-                          <button
-                            key={addr.id}
-                            type="button"
-                            onClick={() => fillAddress(addr)}
-                            className="rounded-lg border border-[#291B12]/15 bg-white p-3 text-left text-xs hover:border-[#D97706] cursor-pointer"
-                          >
-                            <span className="font-semibold text-[#291B12]">
-                              {addr.label} · {addr.pincode}
-                            </span>
-                            <p className="mt-0.5 text-[#6B5344] truncate">
-                              {addr.line1}, {addr.area}
-                            </p>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Delivery address fields */}
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#291B12]">
-                      <MapPin className="h-3.5 w-3.5 text-[#D97706]" />
-                      Delivery Details (Rajamahendravaram)
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <input
-                        type="text"
-                        required
-                        value={recipientName}
-                        onChange={(e) => setRecipientName(e.target.value)}
-                        placeholder="Full name"
-                        className="rounded-lg border border-[#291B12]/15 bg-white px-3 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
-                      />
-                      <input
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="10-digit mobile"
-                        className="rounded-lg border border-[#291B12]/15 bg-white px-3 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      value={line1}
-                      onChange={(e) => setLine1(e.target.value)}
-                      placeholder="Flat / House No., Building, Street"
-                      className="w-full rounded-lg border border-[#291B12]/15 bg-white px-3 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
-                    />
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <input
-                        type="text"
-                        value={landmark}
-                        onChange={(e) => setLandmark(e.target.value)}
-                        placeholder="Landmark (optional)"
-                        className="rounded-lg border border-[#291B12]/15 bg-white px-3 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        required
-                        maxLength={6}
-                        value={pincode}
-                        onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Pin code (e.g. 533103)"
-                        className="rounded-lg border border-[#291B12]/15 bg-white px-3 py-2.5 text-sm font-medium tabular-nums focus:border-[#D97706] focus:outline-none"
-                      />
-                    </div>
-                    {pincode.length === 6 && (
-                      <p
-                        className={`text-xs font-medium ${
-                          activeZone ? 'text-[#15803D]' : 'text-red-700'
-                        }`}
-                      >
-                        {activeZone
-                          ? `Deliverable: ${activeZone.areaName} · ETA ${activeZone.etaMinutes} · Min order ${formatINR(
-                              activeZone.minOrderValue
-                            )}`
-                          : 'Sorry, this pincode is outside our current delivery zones.'}
-                      </p>
-                    )}
-                    <input
-                      type="text"
-                      value={instructions}
-                      onChange={(e) => setInstructions(e.target.value)}
-                      placeholder="Delivery note (e.g., pack sweets separately)"
-                      className="w-full rounded-lg border border-[#291B12]/15 bg-white px-3 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
-                    />
-                  </div>
-
-                  {/* Delivery slot */}
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#291B12] mb-2">
-                      <Clock className="h-3.5 w-3.5 text-[#D97706]" />
-                      Delivery Slot
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDeliverySlot('Express')}
-                        className={`rounded-xl border p-3 text-left text-xs transition-colors cursor-pointer ${
-                          deliverySlot === 'Express'
-                            ? 'border-[#D97706] bg-[#D97706]/10'
-                            : 'border-[#291B12]/15 bg-white'
-                        }`}
-                      >
-                        <p className="font-semibold text-[#291B12]">Express Delivery</p>
-                        <p className="text-[#6B5344] mt-0.5">30–45 mins</p>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeliverySlot('Scheduled')}
-                        className={`rounded-xl border p-3 text-left text-xs transition-colors cursor-pointer ${
-                          deliverySlot === 'Scheduled'
-                            ? 'border-[#D97706] bg-[#D97706]/10'
-                            : 'border-[#291B12]/15 bg-white'
-                        }`}
-                      >
-                        <p className="font-semibold text-[#291B12]">Schedule for Later</p>
-                        <p className="text-[#6B5344] mt-0.5">Pick a time slot</p>
-                      </button>
-                    </div>
-                    {deliverySlot === 'Scheduled' && (
-                      <select
-                        value={scheduledTime}
-                        onChange={(e) => setScheduledTime(e.target.value)}
-                        className="mt-2 w-full rounded-lg border border-[#291B12]/15 bg-white px-3 py-2 text-sm text-[#291B12] focus:border-[#D97706] focus:outline-none"
-                      >
-                        {SCHEDULE_SLOTS.map((slot) => (
-                          <option key={slot} value={slot}>
-                            {slot}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-
-                  {/* Payment options */}
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#291B12] mb-2">
-                      <CreditCard className="h-3.5 w-3.5 text-[#D97706]" />
-                      Payment Method
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(['UPI', 'Card', 'Net Banking', 'COD'] as PaymentMethod[]).map(
-                        (pm) => (
-                          <button
-                            key={pm}
-                            type="button"
-                            onClick={() => setPaymentMethod(pm)}
-                            className={`rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-                              paymentMethod === pm
-                                ? 'border-[#D97706] bg-[#D97706] text-white'
-                                : 'border-[#291B12]/15 bg-white text-[#291B12] hover:bg-[#F7EFE2]'
-                            }`}
-                          >
-                            {pm === 'COD' ? 'Cash on Delivery' : pm}
-                          </button>
-                        )
-                      )}
-                    </div>
-                    {paymentMethod === 'UPI' && (
-                      <div className="mt-2.5 flex gap-2">
-                        {(['GPay', 'PhonePe', 'Paytm'] as UpiApp[]).map((app) => (
-                          <button
-                            key={app}
-                            type="button"
-                            onClick={() => setUpiApp(app)}
-                            className={`flex-1 rounded-lg border py-2 text-xs font-semibold cursor-pointer ${
-                              upiApp === app
-                                ? 'border-[#291B12] bg-[#291B12] text-[#FFFBF5]'
-                                : 'border-[#291B12]/15 bg-white text-[#291B12]'
-                            }`}
-                          >
-                            {app}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {errorMsg && (
-                    <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-medium text-red-800">
-                      {errorMsg}
-                    </p>
-                  )}
-                </div>
-
-                <div className="border-t border-[#291B12]/10 bg-white p-5 pb-safe">
-                  <div className="mb-3 flex justify-between text-sm font-bold text-[#291B12]">
-                    <span>Total Payable</span>
-                    <span className="tabular-nums">{formatINR(totalAmount)}</span>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full h-12 rounded-xl bg-[#D97706] text-sm font-semibold text-white hover:bg-[#B45309] disabled:opacity-60 active:scale-[0.98] transition-all cursor-pointer"
-                  >
-                    {submitting
-                      ? 'Confirming Order...'
-                      : paymentMethod === 'COD'
-                      ? `Place Order (Pay on Delivery) · ${formatINR(totalAmount)}`
-                      : `Pay & Place Order · ${formatINR(totalAmount)}`}
-                  </button>
-                </div>
-              </form>
             )}
           </motion.aside>
         </div>

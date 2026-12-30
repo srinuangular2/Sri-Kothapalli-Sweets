@@ -12,7 +12,7 @@ import type {
   UserProfile,
 } from '../types.ts';
 
-export type AppView = 'home' | 'menu' | 'orders' | 'profile' | 'admin';
+export type AppView = 'home' | 'menu' | 'checkout' | 'orders' | 'profile' | 'admin';
 
 interface StoreState {
   activeView: AppView;
@@ -23,6 +23,8 @@ interface StoreState {
   cart: CartItem[];
   cartOpen: boolean;
   appliedCoupon: { code: string; discountAmount: number; coupon: Coupon } | null;
+  wishlistIds: string[];
+  loyaltyPoints: number;
   user: UserProfile | null;
   trackedOrderId: string | null;
 
@@ -36,13 +38,29 @@ interface StoreState {
   setAppliedCoupon: (
     val: { code: string; discountAmount: number; coupon: Coupon } | null
   ) => void;
+  toggleWishlist: (productId: string) => void;
+  adjustLoyaltyPoints: (delta: number) => void;
 
   addToCart: (
     product: Product,
     variant: ProductVariant,
     quantity?: number,
     juiceOptions?: JuiceOptions,
-    cakeOptions?: CakeOptions
+    cakeOptions?: CakeOptions,
+    extras?: { giftWrap?: boolean; kitchenNote?: string }
+  ) => void;
+  replaceCartItem: (
+    oldCartKey: string,
+    product: Product,
+    variant: ProductVariant,
+    quantity: number,
+    juiceOptions?: JuiceOptions,
+    cakeOptions?: CakeOptions,
+    extras?: { giftWrap?: boolean; kitchenNote?: string }
+  ) => void;
+  updateCartItemMeta: (
+    cartKey: string,
+    meta: { giftWrap?: boolean; kitchenNote?: string }
   ) => void;
   updateQuantity: (cartKey: string, delta: number) => void;
   removeFromCart: (cartKey: string) => void;
@@ -54,11 +72,19 @@ function buildCartKey(
   productId: string,
   variantId: string,
   juice?: JuiceOptions,
-  cake?: CakeOptions
+  cake?: CakeOptions,
+  giftWrap?: boolean
 ) {
   const parts = [productId, variantId];
   if (juice) parts.push(juice.ice, juice.sugar);
-  if (cake) parts.push(cake.eggless ? 'eggless' : 'egg', cake.message.trim());
+  if (cake) {
+    parts.push(
+      cake.eggless ? 'eggless' : 'egg',
+      cake.message.trim(),
+      cake.preferredSlot || ''
+    );
+  }
+  if (giftWrap) parts.push('wrap');
   return parts.join('|');
 }
 
@@ -68,6 +94,8 @@ export const useStore = create<StoreState>()(
       activeView:
         typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')
           ? 'admin'
+          : typeof window !== 'undefined' && window.location.pathname === '/checkout'
+          ? 'checkout'
           : 'home',
       selectedCategory: 'all',
       searchQuery: '',
@@ -76,12 +104,15 @@ export const useStore = create<StoreState>()(
       cart: [],
       cartOpen: false,
       appliedCoupon: null,
+      wishlistIds: ['p-bellam-halwa', 'p-kaju-biscuits'],
+      loyaltyPoints: 120,
       user: null,
       trackedOrderId: null,
 
       setActiveView: (view) => {
         if (typeof window !== 'undefined') {
-          const targetPath = view === 'admin' ? '/admin' : '/';
+          const targetPath =
+            view === 'admin' ? '/admin' : view === 'checkout' ? '/checkout' : '/';
           if (window.location.pathname !== targetPath) {
             window.history.pushState({}, '', targetPath);
           }
@@ -96,16 +127,31 @@ export const useStore = create<StoreState>()(
       setUser: (user) => set({ user }),
       setTrackedOrderId: (id) => set({ trackedOrderId: id }),
       setAppliedCoupon: (val) => set({ appliedCoupon: val }),
+      toggleWishlist: (productId) => {
+        const current = get().wishlistIds;
+        set({
+          wishlistIds: current.includes(productId)
+            ? current.filter((id) => id !== productId)
+            : [...current, productId],
+        });
+      },
+      adjustLoyaltyPoints: (delta) =>
+        set({ loyaltyPoints: Math.max(0, get().loyaltyPoints + delta) }),
 
-      addToCart: (product, variant, quantity = 1, juiceOptions, cakeOptions) => {
-        const key = buildCartKey(product.id, variant.id, juiceOptions, cakeOptions);
+      addToCart: (product, variant, quantity = 1, juiceOptions, cakeOptions, extras) => {
+        const giftWrap = Boolean(extras?.giftWrap);
+        const key = buildCartKey(product.id, variant.id, juiceOptions, cakeOptions, giftWrap);
         const current = get().cart;
         const existing = current.find((i) => i.cartKey === key);
         if (existing) {
           set({
             cart: current.map((i) =>
               i.cartKey === key
-                ? { ...i, quantity: Math.min(50, i.quantity + quantity) }
+                ? {
+                    ...i,
+                    quantity: Math.min(50, i.quantity + quantity),
+                    kitchenNote: extras?.kitchenNote ?? i.kitchenNote,
+                  }
                 : i
             ),
           });
@@ -123,12 +169,77 @@ export const useStore = create<StoreState>()(
                 variantLabel: variant.label,
                 unitPrice: variant.price,
                 quantity,
+                giftWrap,
+                kitchenNote: extras?.kitchenNote?.trim() || undefined,
                 juiceOptions,
                 cakeOptions,
               },
             ],
           });
         }
+      },
+
+      replaceCartItem: (
+        oldCartKey,
+        product,
+        variant,
+        quantity,
+        juiceOptions,
+        cakeOptions,
+        extras
+      ) => {
+        const giftWrap = Boolean(extras?.giftWrap);
+        const newKey = buildCartKey(
+          product.id,
+          variant.id,
+          juiceOptions,
+          cakeOptions,
+          giftWrap
+        );
+        const current = get().cart.filter((i) => i.cartKey !== oldCartKey);
+        const duplicate = current.find((i) => i.cartKey === newKey);
+        if (duplicate) {
+          set({
+            cart: current.map((i) =>
+              i.cartKey === newKey
+                ? {
+                    ...i,
+                    quantity: Math.min(50, i.quantity + quantity),
+                    kitchenNote: extras?.kitchenNote?.trim() || i.kitchenNote,
+                  }
+                : i
+            ),
+          });
+        } else {
+          set({
+            cart: [
+              ...current,
+              {
+                cartKey: newKey,
+                productId: product.id,
+                name: product.name,
+                categorySlug: product.categorySlug,
+                image: product.image,
+                variantId: variant.id,
+                variantLabel: variant.label,
+                unitPrice: variant.price,
+                quantity,
+                giftWrap,
+                kitchenNote: extras?.kitchenNote?.trim() || undefined,
+                juiceOptions,
+                cakeOptions,
+              },
+            ],
+          });
+        }
+      },
+
+      updateCartItemMeta: (cartKey, meta) => {
+        set({
+          cart: get().cart.map((item) =>
+            item.cartKey === cartKey ? { ...item, ...meta } : item
+          ),
+        });
       },
 
       updateQuantity: (cartKey, delta) => {
@@ -163,6 +274,8 @@ export const useStore = create<StoreState>()(
             variantLabel: oi.variantLabel,
             unitPrice: matchedVariant?.price || oi.unitPrice,
             quantity: oi.quantity,
+            giftWrap: oi.giftWrap,
+            kitchenNote: oi.kitchenNote,
           };
         });
         set({ cart: items, cartOpen: true, appliedCoupon: null });
@@ -174,6 +287,8 @@ export const useStore = create<StoreState>()(
         cart: state.cart,
         selectedPincode: state.selectedPincode,
         selectedArea: state.selectedArea,
+        wishlistIds: state.wishlistIds,
+        loyaltyPoints: state.loyaltyPoints,
         user: state.user,
         trackedOrderId: state.trackedOrderId,
       }),

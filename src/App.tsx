@@ -1,7 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MessageCircle, Search, SlidersHorizontal } from 'lucide-react';
+import {
+  CakeSlice,
+  Citrus,
+  Cookie,
+  Flame,
+  Gift,
+  Heart,
+  MessageCircle,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  UtensilsCrossed,
+} from 'lucide-react';
 import type {
+  CartItem,
   Category,
   CategorySlug,
   Coupon,
@@ -26,9 +39,14 @@ import { HeroCarousel } from './components/HeroCarousel.tsx';
 import { ProductCard } from './components/ProductCard.tsx';
 import { CustomizationModal } from './components/CustomizationModal.tsx';
 import { CartDrawer } from './components/CartDrawer.tsx';
+import { CheckoutView } from './components/CheckoutView.tsx';
 import { OrdersView } from './components/OrdersView.tsx';
 import { ProfileView } from './components/ProfileView.tsx';
-import { AdminDashboard } from './components/AdminDashboard.tsx';
+import { AdminPartnerApp } from './components/admin/AdminPartnerApp.tsx';
+import {
+  CustomerReviewsAndAbout,
+  type PublicReview,
+} from './components/CustomerReviewsAndAbout.tsx';
 import { Footer } from './components/Footer.tsx';
 import { WhatsAppFab } from './components/WhatsAppFab.tsx';
 import { OfflineIndicator } from './components/PWAControls.tsx';
@@ -39,7 +57,31 @@ const FILTER_TAGS: ProductTag[] = [
   'Gift Box',
   'Sugar-Free',
   'Fresh Today',
+  'Eggless',
 ];
+
+function getCategoryMeta(slug: CategorySlug) {
+  switch (slug) {
+    case 'desserts-sweets':
+      return { icon: Sparkles, color: 'text-[#D97706]', bg: 'bg-[#FEF3C7]' };
+    case 'assorted-sweets-box':
+      return { icon: Gift, color: 'text-[#BE185D]', bg: 'bg-[#FCE7F3]' };
+    case 'snacks':
+      return { icon: Flame, color: 'text-[#C2410C]', bg: 'bg-[#FFEDD5]' };
+    case 'drinks-juice-bar':
+      return { icon: Citrus, color: 'text-[#16A34A]', bg: 'bg-[#DCFCE7]' };
+    case 'namkeens':
+      return { icon: UtensilsCrossed, color: 'text-[#92400E]', bg: 'bg-[#FEF3C7]' };
+    case 'biscuits':
+      return { icon: Cookie, color: 'text-[#7F1D1D]', bg: 'bg-[#FEE2E2]' };
+    case 'special-cakes':
+      return { icon: CakeSlice, color: 'text-[#BE185D]', bg: 'bg-[#FDF2F8]' };
+    case 'combos':
+      return { icon: Heart, color: 'text-[#65A30D]', bg: 'bg-[#ECFCCB]' };
+    default:
+      return { icon: Sparkles, color: 'text-[#D97706]', bg: 'bg-[#FEF3C7]' };
+  }
+}
 
 export default function App() {
   const {
@@ -58,22 +100,29 @@ export default function App() {
   const [coupons, setCoupons] = useState<Coupon[]>(SEED_COUPONS);
   const [zones, setZones] = useState<DeliveryZone[]>(SEED_ZONES);
   const [orders, setOrders] = useState<Order[]>(SEED_ORDERS);
+  const [reviews, setReviews] = useState<PublicReview[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
 
   const [customizing, setCustomizing] = useState<Product | null>(null);
+  const [editingCartItem, setEditingCartItem] = useState<CartItem | null>(null);
   const [selectedTag, setSelectedTag] = useState<ProductTag | 'all'>('all');
   const [sortBy, setSortBy] = useState<'popular' | 'price-asc' | 'price-desc'>('popular');
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(null), 3200);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
 
   const loadAll = useCallback(async () => {
     try {
-      const [bootRes, ordRes] = await Promise.all([
+      const [bootRes, ordRes, revRes] = await Promise.all([
         fetch('/api/bootstrap'),
         fetch('/api/orders'),
+        fetch('/api/reviews'),
       ]);
       if (bootRes.ok) {
         const boot = await bootRes.json();
@@ -85,8 +134,13 @@ export default function App() {
       if (ordRes.ok) {
         setOrders(await ordRes.json());
       }
+      if (revRes.ok) {
+        setReviews(await revRes.json());
+      }
     } catch {
       // Retain cached / bundled seed data seamlessly offline
+    } finally {
+      setLoadingCatalog(false);
     }
   }, []);
 
@@ -94,11 +148,13 @@ export default function App() {
     loadAll();
   }, [loadAll]);
 
-  // Browser back/forward sync for /admin vs /
+  // Browser back/forward sync
   useEffect(() => {
     const onPopState = () => {
       if (window.location.pathname.startsWith('/admin')) {
         setActiveView('admin');
+      } else if (window.location.pathname === '/checkout') {
+        setActiveView('checkout');
       } else {
         setActiveView('home');
       }
@@ -107,7 +163,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [setActiveView]);
 
-  // Live SSE updates for orders & catalog changes
+  // Live SSE updates
   useEffect(() => {
     let es: EventSource | null = null;
     try {
@@ -140,21 +196,6 @@ export default function App() {
   const bestsellers = useMemo(
     () => products.filter((p) => p.featured || p.tags.includes('Bestseller')).slice(0, 6),
     [products]
-  );
-
-  const freshToday = useMemo(
-    () =>
-      products
-        .filter((p) => p.freshToday && !bestsellers.some((b) => b.id === p.id))
-        .slice(0, 3)
-        .concat(
-          products
-            .filter((p) => p.freshToday)
-            .slice(0, 3)
-        )
-        .filter((v, idx, arr) => arr.findIndex((x) => x.id === v.id) === idx)
-        .slice(0, 6),
-    [products, bestsellers]
   );
 
   const filteredMenu = useMemo(() => {
@@ -192,16 +233,66 @@ export default function App() {
 
   const handleSearchSubmit = () => {
     setSelectedCategory('all');
+    setSelectedTag('all');
     setActiveView('menu');
   };
 
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
   const cartSubtotal = cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
 
+  if (activeView === 'admin') {
+    return (
+      <AdminPartnerApp
+        onBackToStore={() => {
+          loadAll();
+          setActiveView('home');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FFFBF5] text-[#291B12]">
       <OfflineIndicator />
-      <Header />
+      <Header
+        zones={zones}
+        onBrowseCategory={handleBrowseCategory}
+        onSearchSubmit={handleSearchSubmit}
+        searchInputRef={searchInputRef}
+      />
+
+      {/* Horizontal scrollable category pill bar with colorful icons */}
+      {(activeView === 'home' || activeView === 'menu') && (
+        <div className="border-b border-[#291B12]/8 bg-white/80 backdrop-blur-sm">
+          <div className="mx-auto max-w-7xl px-4 py-2.5 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {categories.map((cat) => {
+                const { icon: Icon, color, bg } = getCategoryMeta(cat.slug);
+                const active = activeView === 'menu' && selectedCategory === cat.slug;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleBrowseCategory(cat.slug)}
+                    className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'border-[#D97706] bg-[#FEF3C7] text-[#291B12] shadow-sm'
+                        : 'border-[#291B12]/10 bg-white text-[#291B12] hover:border-[#D97706]/50 hover:bg-[#FFFBF5]'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-5 w-5 items-center justify-center rounded-full ${bg} ${color}`}
+                    >
+                      <Icon className="h-3 w-3" />
+                    </span>
+                    {cat.shortName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1">
         <AnimatePresence mode="wait">
@@ -213,55 +304,9 @@ export default function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
             >
-              <HeroCarousel
-                zones={zones}
-                onBrowseCategory={handleBrowseCategory}
-                onSearchSubmit={handleSearchSubmit}
-              />
+              <HeroCarousel onBrowseCategory={handleBrowseCategory} />
 
-              {/* Horizontal scrollable category controls */}
-              <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
-                <div className="flex items-center justify-between gap-4 mb-4">
-                  <h2 className="font-display text-2xl font-semibold text-[#291B12]">
-                    Explore Menu
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory('all');
-                      setActiveView('menu');
-                    }}
-                    className="text-sm font-semibold text-[#B45309] hover:underline whitespace-nowrap cursor-pointer"
-                  >
-                    View all →
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory('all');
-                      setActiveView('menu');
-                    }}
-                    className="rounded-lg border border-[#291B12]/15 bg-white px-4 py-2.5 text-xs font-semibold text-[#291B12] hover:border-[#D97706] hover:text-[#B45309] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    All Items
-                  </button>
-                  {categories.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => handleBrowseCategory(cat.slug)}
-                      className="rounded-lg border border-[#291B12]/15 bg-white px-4 py-2.5 text-xs font-semibold text-[#291B12] hover:border-[#D97706] hover:bg-[#D97706] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      {cat.name}
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              {/* Bestsellers */}
+              {/* Bestsellers Grid */}
               <section className="mx-auto max-w-7xl px-4 pt-10 sm:px-6 lg:px-8">
                 <div className="flex items-end justify-between gap-4 mb-6">
                   <div>
@@ -272,80 +317,126 @@ export default function App() {
                       Customer favorites crafted with pure cow ghee, fresh nuts, and real fruit.
                     </p>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {bestsellers.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      onCustomize={setCustomizing}
-                    />
-                  ))}
-                </div>
-              </section>
-
-              {/* Freshly Prepared Today */}
-              <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
-                <div className="flex items-end justify-between gap-4 mb-6">
-                  <div>
-                    <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#291B12]">
-                      Freshly Prepared Today
-                    </h2>
-                    <p className="mt-1 text-sm text-[#6B5344]">
-                      Morning batch sweets, warm bakery biscuits, and evening snacks.
-                    </p>
-                  </div>
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedCategory('all');
-                      setSelectedTag('Fresh Today');
+                      setSelectedTag('all');
                       setActiveView('menu');
                     }}
                     className="text-sm font-semibold text-[#B45309] hover:underline whitespace-nowrap cursor-pointer"
                   >
-                    See all →
+                    View all →
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {freshToday.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      onCustomize={setCustomizing}
-                    />
-                  ))}
-                </div>
+                {loadingCatalog ? (
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {Array.from({ length: 6 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-2xl border border-[#291B12]/8 bg-white overflow-hidden animate-pulse"
+                      >
+                        <div className="aspect-[4/3] bg-[#F7EFE2]" />
+                        <div className="p-4 space-y-2.5">
+                          <div className="h-3 w-20 rounded bg-[#F7EFE2]" />
+                          <div className="h-4 w-3/4 rounded bg-[#F7EFE2]" />
+                          <div className="h-3 w-full rounded bg-[#F7EFE2]" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {bestsellers.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        onCustomize={(p) => {
+                          setEditingCartItem(null);
+                          setCustomizing(p);
+                        }}
+                        onNotify={showToast}
+                      />
+                    ))}
+                  </div>
+                )}
               </section>
 
-              {/* Heritage & Bulk Wedding Orders Banner */}
-              <section className="mx-auto max-w-7xl px-4 pt-14 sm:px-6 lg:px-8">
-                <div className="flex flex-col gap-6 rounded-2xl border border-[#291B12]/10 bg-[#F7EFE2] p-6 sm:p-10 md:flex-row md:items-center md:justify-between">
-                  <div className="max-w-xl">
-                    <p className="text-xs font-semibold text-[#B45309]">
-                      Weddings, Festivals & Corporate Gifting
+              {/* Mid-Page Colorful Bento Promo Cards */}
+              <section className="mx-auto max-w-7xl px-4 pt-12 sm:px-6 lg:px-8">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => handleBrowseCategory('combos')}
+                    className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#14532D] via-[#16A34A] to-[#65A30D] p-6 text-left text-white shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
+                  >
+                    <p className="text-[11px] font-semibold text-[#ECFCCB]">
+                      Value Party Packs
                     </p>
-                    <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#291B12]">
-                      Custom Sweet Boxes & Bulk Party Orders
-                    </h2>
-                    <p className="mt-2 text-sm leading-relaxed text-[#6B5344]">
-                      Planning a wedding return gift, housewarming, or birthday celebration? Use code{' '}
-                      <strong className="text-[#291B12]">KOTHAPALLI10</strong> for 10% off your first online order, or message our Danavaipeta kitchen directly on WhatsApp.
+                    <h3 className="mt-1.5 font-display text-2xl font-semibold leading-snug">
+                      Evening Snack + Juice Combos
+                    </h3>
+                    <p className="mt-2 text-xs text-white/85">
+                      Save up to 15% on crispy mixtures paired with chilled fruit juices.
                     </p>
-                  </div>
+                    <span className="mt-4 inline-block text-xs font-bold underline">
+                      Explore Combos →
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory('all');
+                      setSelectedTag('Sugar-Free');
+                      setActiveView('menu');
+                    }}
+                    className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#7F1D1D] via-[#991B1B] to-[#D97706] p-6 text-left text-white shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all cursor-pointer"
+                  >
+                    <p className="text-[11px] font-semibold text-[#FDE68A]">
+                      Thoughtful Indulgence
+                    </p>
+                    <h3 className="mt-1.5 font-display text-2xl font-semibold leading-snug">
+                      Sugar-Free & Dry Fruit Specials
+                    </h3>
+                    <p className="mt-2 text-xs text-white/85">
+                      Pure nut & date confections tailored for wellness gifting.
+                    </p>
+                    <span className="mt-4 inline-block text-xs font-bold underline">
+                      Shop Specials →
+                    </span>
+                  </button>
+
                   <a
                     href={buildWhatsAppUrl(STORE_INFO.whatsappNumber)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#15803D] px-5 py-3 text-sm font-semibold text-white hover:bg-[#166534] transition-colors whitespace-nowrap shrink-0"
+                    className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#831843] via-[#BE185D] to-[#E11D48] p-6 text-left text-white shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all"
                   >
-                    <MessageCircle className="h-4 w-4" />
-                    Chat on WhatsApp
+                    <p className="text-[11px] font-semibold text-[#FCE7F3]">
+                      Gifting Made Easy
+                    </p>
+                    <h3 className="mt-1.5 font-display text-2xl font-semibold leading-snug">
+                      Send Mithai to Family
+                    </h3>
+                    <p className="mt-2 text-xs text-white/85">
+                      Ribbon-wrapped wedding return gifts & custom boxes via WhatsApp.
+                    </p>
+                    <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold underline">
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Order on WhatsApp →
+                    </span>
                   </a>
                 </div>
               </section>
+
+              <CustomerReviewsAndAbout
+                reviews={reviews}
+                onReviewAdded={(rev) => setReviews((prev) => [rev, ...prev])}
+                onBrowseCategory={handleBrowseCategory}
+                onNotify={showToast}
+              />
             </motion.div>
           )}
 
@@ -356,15 +447,14 @@ export default function App() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8"
+              className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 pb-24 md:pb-12"
             >
               <div className="flex flex-col gap-4 border-b border-[#291B12]/10 pb-6 md:flex-row md:items-end md:justify-between">
                 <div>
                   <h1 className="font-display text-3xl font-semibold text-[#291B12]">
                     {selectedCategory === 'all'
                       ? 'Complete Menu'
-                      : categories.find((c) => c.slug === selectedCategory)?.name ||
-                        'Menu'}
+                      : categories.find((c) => c.slug === selectedCategory)?.name || 'Menu'}
                   </h1>
                   <p className="mt-1 text-sm text-[#6B5344]">
                     {filteredMenu.length} items available · 100% pure vegetarian
@@ -375,6 +465,7 @@ export default function App() {
                   <div className="relative flex-1 sm:flex-none sm:w-64">
                     <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#6B5344]" />
                     <input
+                      ref={searchInputRef}
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
@@ -400,47 +491,21 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Category selector rail */}
-              <div className="mt-5 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              {/* All Categories + Tag filters */}
+              <div className="mt-4 flex items-center gap-2 overflow-x-auto no-scrollbar pb-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedCategory('all')}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    selectedCategory === 'all'
-                      ? 'bg-[#291B12] text-[#FFFBF5]'
-                      : 'border border-[#291B12]/15 bg-white text-[#6B5344] hover:text-[#291B12]'
-                  }`}
-                >
-                  All Categories
-                </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat.slug)}
-                    className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      selectedCategory === cat.slug
-                        ? 'bg-[#291B12] text-[#FFFBF5]'
-                        : 'border border-[#291B12]/15 bg-white text-[#6B5344] hover:text-[#291B12]'
-                    }`}
-                  >
-                    {cat.shortName}
-                  </button>
-                ))}
-              </div>
-
-              {/* Tag filters */}
-              <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedTag('all')}
-                  className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer whitespace-nowrap ${
-                    selectedTag === 'all'
-                      ? 'bg-[#D97706] text-white'
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    setSelectedTag('all');
+                  }}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                    selectedCategory === 'all' && selectedTag === 'all'
+                      ? 'bg-[#291B12] text-white'
                       : 'bg-[#F7EFE2] text-[#6B5344] hover:text-[#291B12]'
                   }`}
                 >
-                  All Tags
+                  All Items
                 </button>
                 {FILTER_TAGS.map((tag) => (
                   <button
@@ -449,9 +514,9 @@ export default function App() {
                     onClick={() =>
                       setSelectedTag((prev) => (prev === tag ? 'all' : tag))
                     }
-                    className={`rounded-md px-3 py-1 text-xs font-medium cursor-pointer whitespace-nowrap ${
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
                       selectedTag === tag
-                        ? 'bg-[#D97706] text-white'
+                        ? 'bg-[#BE185D] text-white'
                         : 'bg-[#F7EFE2] text-[#6B5344] hover:text-[#291B12]'
                     }`}
                   >
@@ -483,12 +548,37 @@ export default function App() {
                     <ProductCard
                       key={product.id}
                       product={product}
-                      onCustomize={setCustomizing}
+                      onCustomize={(p) => {
+                        setEditingCartItem(null);
+                        setCustomizing(p);
+                      }}
+                      onNotify={showToast}
                     />
                   ))}
                 </div>
               )}
             </motion.section>
+          )}
+
+          {activeView === 'checkout' && (
+            <motion.div
+              key="view-checkout"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+            >
+              <CheckoutView
+                coupons={coupons}
+                zones={zones}
+                onOrderPlaced={(order) => {
+                  setOrders((prev) =>
+                    prev.some((o) => o.id === order.id) ? prev : [order, ...prev]
+                  );
+                  showToast(`Order ${order.orderNumber} confirmed — preparing fresh!`);
+                }}
+              />
+            </motion.div>
           )}
 
           {activeView === 'orders' && (
@@ -499,7 +589,16 @@ export default function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
             >
-              <OrdersView orders={orders} products={products} />
+              <OrdersView
+                orders={orders}
+                products={products}
+                onOrderRated={(orderId, rating) =>
+                  setOrders((prev) =>
+                    prev.map((o) => (o.id === orderId ? { ...o, customerRating: rating } : o))
+                  )
+                }
+                onNotify={showToast}
+              />
             </motion.div>
           )}
 
@@ -511,25 +610,11 @@ export default function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
             >
-              <ProfileView zones={zones} />
-            </motion.div>
-          )}
-
-          {activeView === 'admin' && (
-            <motion.div
-              key="view-admin"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-            >
-              <AdminDashboard
-                categories={categories}
-                products={products}
-                orders={orders}
-                coupons={coupons}
+              <ProfileView
                 zones={zones}
-                onRefresh={loadAll}
+                coupons={coupons}
+                products={products}
+                onNotify={showToast}
               />
             </motion.div>
           )}
@@ -538,8 +623,8 @@ export default function App() {
 
       <Footer />
 
-      {/* Mobile sticky cart summary bar when cart has items */}
-      {cartCount > 0 && activeView !== 'admin' && (
+      {/* Mobile sticky cart bar */}
+      {cartCount > 0 && activeView !== 'checkout' && (
         <div className="fixed right-3 bottom-17 left-3 z-30 md:hidden">
           <button
             type="button"
@@ -549,30 +634,36 @@ export default function App() {
             <span className="tabular-nums">
               {cartCount} {cartCount === 1 ? 'item' : 'items'} · {formatINR(cartSubtotal)}
             </span>
-            <span className="text-[#FBBF24]">View Cart →</span>
+            <span className="text-[#FCD34D]">View Cart →</span>
           </button>
         </div>
       )}
 
-      {activeView !== 'admin' && (
-        <WhatsAppFab whatsappNumber={STORE_INFO.whatsappNumber} />
-      )}
+      <WhatsAppFab whatsappNumber={STORE_INFO.whatsappNumber} />
 
-      <BottomNav />
+      <BottomNav
+        onFocusSearch={() => {
+          searchInputRef.current?.focus();
+        }}
+      />
 
       <CustomizationModal
         product={customizing}
-        onClose={() => setCustomizing(null)}
+        editingItem={editingCartItem}
+        onClose={() => {
+          setCustomizing(null);
+          setEditingCartItem(null);
+        }}
+        onAdded={showToast}
       />
 
       <CartDrawer
         coupons={coupons}
         zones={zones}
-        onOrderPlaced={(order) => {
-          setOrders((prev) =>
-            prev.some((o) => o.id === order.id) ? prev : [order, ...prev]
-          );
-          showToast(`Order ${order.orderNumber} placed — preparing fresh!`);
+        products={products}
+        onEditItem={(prod, item) => {
+          setCustomizing(prod);
+          setEditingCartItem(item);
         }}
       />
 
@@ -583,7 +674,7 @@ export default function App() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
-            className="fixed bottom-20 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-[#15803D] px-4 py-2.5 text-xs font-semibold text-white shadow-lg whitespace-nowrap"
+            className="fixed bottom-20 left-1/2 z-[80] -translate-x-1/2 rounded-lg bg-[#15803D] px-4 py-2.5 text-xs font-semibold text-white shadow-lg whitespace-nowrap"
           >
             {toast}
           </motion.div>
