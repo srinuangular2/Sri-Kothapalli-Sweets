@@ -271,6 +271,8 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({
                   </p>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     required
                     maxLength={4}
                     value={otpCode}

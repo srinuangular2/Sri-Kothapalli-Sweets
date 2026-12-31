@@ -36,6 +36,7 @@ import { STORE_INFO } from '../data/seed.ts';
 import { useStore } from '../store/useStore.ts';
 import { buildCustomizationSummary, formatINR } from '../lib/format.ts';
 import { FoodImage } from './VegMark.tsx';
+import { triggerHaptic } from '../utils/haptics.ts';
 
 interface CheckoutViewProps {
   coupons: Coupon[];
@@ -488,7 +489,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   }
 
   return (
-    <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 pb-24 md:pb-12">
+    <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 pb-[calc(200px+env(safe-area-inset-bottom))] md:pb-12">
       <button
         type="button"
         onClick={() => setActiveView('menu')}
@@ -513,7 +514,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         </span>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-6 grid gap-8 lg:grid-cols-12">
+      <form id="checkout-form" onSubmit={handleSubmit} className="mt-6 grid gap-8 lg:grid-cols-12">
         {/* Left column: Fulfillment, Address, Payment */}
         <div className="lg:col-span-7 space-y-6">
           {/* 1. Delivery Mode */}
@@ -622,18 +623,21 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <input
                 type="text"
                 required
+                autoComplete="name"
                 value={recipientName}
                 onChange={(e) => setRecipientName(e.target.value)}
                 placeholder="Full name"
-                className="rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
+                className="min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
               />
               <input
                 type="tel"
+                inputMode="numeric"
+                autoComplete="tel"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="10-digit mobile number"
-                className="rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm tabular-nums focus:border-[#D97706] focus:outline-none"
+                className="min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm tabular-nums focus:border-[#D97706] focus:outline-none"
               />
             </div>
 
@@ -645,7 +649,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                       key={lbl}
                       type="button"
                       onClick={() => setAddressLabel(lbl)}
-                      className={`rounded-md px-3 py-1 text-xs font-semibold cursor-pointer ${
+                      className={`rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                         addressLabel === lbl
                           ? 'bg-[#291B12] text-white'
                           : 'bg-[#F7EFE2] text-[#6B5344] hover:text-[#291B12]'
@@ -658,10 +662,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <input
                   type="text"
                   required
+                  autoComplete="street-address"
                   value={line1}
                   onChange={(e) => setLine1(e.target.value)}
                   placeholder="House / Flat No., Building, Street"
-                  className="w-full rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
                 />
                 <div className="grid sm:grid-cols-2 gap-3">
                   <input
@@ -669,16 +674,18 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                     value={landmark}
                     onChange={(e) => setLandmark(e.target.value)}
                     placeholder="Landmark (optional)"
-                    className="rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
+                    className="min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
                   />
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="postal-code"
                     required
                     maxLength={6}
                     value={pincode}
                     onChange={(e) => setPincode(e.target.value.replace(/\D/g, ''))}
                     placeholder="Pin code (e.g., 533103)"
-                    className="rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm font-medium tabular-nums focus:border-[#D97706] focus:outline-none"
+                    className="min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm font-medium tabular-nums focus:border-[#D97706] focus:outline-none"
                   />
                 </div>
                 {pincode.length === 6 && (
@@ -1062,6 +1069,74 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
           </div>
         </aside>
       </form>
+
+      {/* Sticky mobile thumb-zone checkout & payment method bar */}
+      <div className="md:hidden fixed right-0 left-0 bottom-[calc(60px+env(safe-area-inset-bottom))] z-30 border-t border-[#291B12]/12 bg-white/98 backdrop-blur-md px-3.5 py-2.5 shadow-[0_-6px_24px_rgba(41,27,18,0.08)] space-y-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {(
+            [
+              { id: 'upi-gpay', label: 'GPay', active: gateway !== 'cod' && gateway !== 'whatsapp' && paymentMethod === 'UPI' && upiApp === 'GPay' },
+              { id: 'upi-phonepe', label: 'PhonePe', active: gateway !== 'cod' && gateway !== 'whatsapp' && paymentMethod === 'UPI' && upiApp === 'PhonePe' },
+              { id: 'upi-paytm', label: 'Paytm', active: gateway !== 'cod' && gateway !== 'whatsapp' && paymentMethod === 'UPI' && upiApp === 'Paytm' },
+              { id: 'card', label: 'Card', active: gateway !== 'cod' && gateway !== 'whatsapp' && paymentMethod === 'Card' },
+              { id: 'cod', label: 'COD', active: gateway === 'cod' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={opt.id === 'cod' && !codAllowed}
+              onClick={() => {
+                triggerHaptic(8);
+                if (opt.id === 'cod') {
+                  setGateway('cod');
+                } else if (opt.id === 'card') {
+                  if (gateway === 'cod' || gateway === 'whatsapp') setGateway('razorpay');
+                  setPaymentMethod('Card');
+                } else {
+                  if (gateway === 'cod' || gateway === 'whatsapp') setGateway('razorpay');
+                  setPaymentMethod('UPI');
+                  setUpiApp(opt.label as UpiApp);
+                }
+              }}
+              className={`min-h-[34px] shrink-0 rounded-full border px-3 text-[11px] font-bold transition-all select-none cursor-pointer disabled:opacity-45 ${
+                opt.active
+                  ? 'border-[#D97706] bg-[#FEF3C7] text-[#92400E]'
+                  : 'border-[#291B12]/12 bg-[#FFFBF5] text-[#6B5344]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="submit"
+          form="checkout-form"
+          onClick={() => triggerHaptic(15)}
+          className={`flex w-full h-12 items-center justify-between rounded-xl px-4 text-sm font-bold text-white active:scale-[0.98] transition-all cursor-pointer tabular-nums select-none shadow-md ${
+            gateway === 'whatsapp'
+              ? 'bg-[#15803D]'
+              : 'bg-[#D97706]'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            {gateway === 'whatsapp' ? (
+              <MessageCircle className="h-4 w-4" />
+            ) : (
+              <Lock className="h-4 w-4" />
+            )}
+            <span>
+              {gateway === 'whatsapp'
+                ? 'WhatsApp Order'
+                : gateway === 'cod'
+                ? 'Place COD Order'
+                : `Pay via ${paymentMethod === 'UPI' ? upiApp : paymentMethod}`}
+            </span>
+          </span>
+          <span>{formatINR(totalAmount)} →</span>
+        </button>
+      </div>
 
       {/* Payment Lifecycle Status Modal */}
       <AnimatePresence>

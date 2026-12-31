@@ -9,7 +9,7 @@ export const Footer: React.FC = () => {
   const { setActiveView, setSelectedCategory } = useStore();
 
   return (
-    <footer className="mt-16 border-t border-[#291B12]/10 bg-[#291B12] text-[#F7EFE2] pb-20 md:pb-0">
+    <footer className="hidden md:block mt-16 border-t border-[#291B12]/10 bg-[#291B12] text-[#F7EFE2]">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-3">
           <div>

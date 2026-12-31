@@ -153,7 +153,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   return (
-    <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 pb-24 md:pb-12 space-y-6">
+    <section className="mx-auto max-w-5xl px-4 py-6 md:py-8 sm:px-6 lg:px-8 pb-8 md:pb-12 space-y-6">
       <div className="border-b border-[#291B12]/10 pb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#291B12]">
@@ -243,10 +243,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </label>
                   <input
                     type="text"
+                    autoComplete="name"
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
                     placeholder="e.g., Padmavathi Devi"
-                    className="w-full rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm focus:border-[#D97706] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -255,11 +256,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </label>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
                     required
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
                     placeholder="98480 12345"
-                    className="w-full rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm tabular-nums focus:border-[#D97706] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm tabular-nums focus:border-[#D97706] focus:outline-none"
                   />
                 </div>
                 {authError && (
@@ -281,12 +284,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </p>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   maxLength={4}
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   placeholder="Enter 4-digit OTP"
-                  className="w-full rounded-lg border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm tracking-widest tabular-nums focus:border-[#D97706] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl border border-[#291B12]/15 bg-[#FFFBF5] px-3.5 py-2.5 text-sm tracking-widest tabular-nums focus:border-[#D97706] focus:outline-none"
                 />
                 {authError && (
                   <p className="text-xs font-medium text-red-700">{authError}</p>
@@ -396,11 +401,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </select>
                 <input
                   type="text"
+                  autoComplete="street-address"
                   required
                   value={addrLine}
                   onChange={(e) => setAddrLine(e.target.value)}
                   placeholder="House/Flat No., Street"
-                  className="sm:col-span-2 rounded-lg border border-[#291B12]/15 bg-white px-3 py-2 text-sm"
+                  className="sm:col-span-2 min-h-[44px] rounded-xl border border-[#291B12]/15 bg-white px-3 py-2 text-sm"
                 />
                 <input
                   type="text"

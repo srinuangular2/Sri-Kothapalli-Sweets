@@ -126,7 +126,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({ onBrowseCategory }) 
     <section className="w-full" aria-label="Featured collections">
       {/* Full-width edge-to-edge animated video-style slider */}
       <div
-        className="relative w-full overflow-hidden bg-[#1D120B] h-[440px] sm:h-[510px] lg:h-[560px]"
+        className="relative w-full overflow-hidden bg-[#1D120B] h-[300px] sm:h-[480px] lg:h-[560px]"
         onTouchStart={(e) => setTouchStartX(e.touches[0].clientX)}
         onTouchEnd={(e) => {
           if (touchStartX === null) return;

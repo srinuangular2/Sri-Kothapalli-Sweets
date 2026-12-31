@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import { Gift, Minus, Plus, Star, X } from 'lucide-react';
 import type { CakeOptions, CartItem, JuiceOptions, Product } from '../types.ts';
 import { useStore } from '../store/useStore.ts';
 import { formatINR } from '../lib/format.ts';
 import { FoodImage, VegMark } from './VegMark.tsx';
+import { triggerHaptic } from '../utils/haptics.ts';
 
 const CAKE_SLOTS = [
   'Express (60–90 mins)',
@@ -27,6 +28,7 @@ export const CustomizationModal: React.FC<CustomizationModalProps> = ({
   onClose,
   onAdded,
 }) => {
+  const dragControls = useDragControls();
   const { addToCart, replaceCartItem, setCartOpen } = useStore();
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [qty, setQty] = useState(1);
@@ -66,6 +68,7 @@ export const CustomizationModal: React.FC<CustomizationModalProps> = ({
 
   const handleAdd = () => {
     if (!product || !variant) return;
+    triggerHaptic(12);
     const juiceOpts: JuiceOptions | undefined =
       product.customizationKind === 'juice' ? { ice, sugar } : undefined;
     const cakeOpts: CakeOptions | undefined =
@@ -97,28 +100,41 @@ export const CustomizationModal: React.FC<CustomizationModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="absolute inset-0 bg-[#1D120B]/55 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-[#1D120B]/55 backdrop-blur-[3px]"
           />
 
           <motion.div
-            initial={{ y: 40, opacity: 0 }}
+            initial={{ y: '100%', opacity: 0.9 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 40, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl bg-[#FFFBF5] shadow-2xl border border-[#291B12]/10"
+            exit={{ y: '100%', opacity: 0 }}
+            transition={{ type: 'spring', damping: 32, stiffness: 360 }}
+            drag="y"
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0, bottom: 0.6 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 100 || info.velocity.y > 500) onClose();
+            }}
+            className="relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl bg-[#FFFBF5] shadow-2xl border border-[#291B12]/10"
           >
-            <div className="sm:hidden mx-auto mt-2.5 h-1 w-10 rounded-full bg-[#291B12]/20" />
+            <div
+              onPointerDown={(e) => dragControls.start(e)}
+              className="sm:hidden flex shrink-0 touch-none items-center justify-center pt-2.5 pb-2 bg-[#FFFBF5] cursor-grab active:cursor-grabbing select-none"
+            >
+              <div className="h-1.5 w-11 rounded-full bg-[#291B12]/20" />
+            </div>
 
             <button
               type="button"
               onClick={onClose}
               aria-label="Close customization"
-              className="absolute top-3 right-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-[#FFFBF5]/95 text-[#291B12] shadow-sm hover:bg-white cursor-pointer"
+              className="absolute top-3 right-3 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-[#FFFBF5]/95 text-[#291B12] shadow-md hover:bg-white active:scale-95 transition-transform cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <X className="h-5 w-5" />
             </button>
 
-            <div className="overflow-y-auto flex-1">
+            <div className="overflow-y-auto overscroll-contain flex-1">
               <div className="aspect-[16/9] w-full bg-[#F7EFE2]">
                 <FoodImage
                   src={product.image}
@@ -366,13 +382,16 @@ export const CustomizationModal: React.FC<CustomizationModalProps> = ({
             </div>
 
             {/* Sticky purchase footer */}
-            <div className="flex items-center gap-3 border-t border-[#291B12]/10 bg-white px-5 py-4 pb-safe">
-              <div className="inline-flex items-center rounded-lg border border-[#291B12]/20 bg-[#FFFBF5]">
+            <div className="flex items-center gap-3 border-t border-[#291B12]/10 bg-white px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <div className="inline-flex items-center rounded-xl border border-[#291B12]/20 bg-[#FFFBF5] select-none">
                 <button
                   type="button"
-                  onClick={() => setQty((q) => Math.max(1, q - 1))}
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setQty((q) => Math.max(1, q - 1));
+                  }}
                   aria-label="Decrease quantity"
-                  className="flex h-11 w-10 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] cursor-pointer"
+                  className="flex h-11 w-11 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] active:scale-90 transition-transform cursor-pointer"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
@@ -381,9 +400,12 @@ export const CustomizationModal: React.FC<CustomizationModalProps> = ({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setQty((q) => Math.min(25, q + 1))}
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setQty((q) => Math.min(25, q + 1));
+                  }}
                   aria-label="Increase quantity"
-                  className="flex h-11 w-10 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] cursor-pointer"
+                  className="flex h-11 w-11 items-center justify-center text-[#291B12] hover:bg-[#F7EFE2] active:scale-90 transition-transform cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -392,7 +414,7 @@ export const CustomizationModal: React.FC<CustomizationModalProps> = ({
                 type="button"
                 disabled={!product.inStock || variant.inStock === false}
                 onClick={handleAdd}
-                className="flex-1 h-11 rounded-lg bg-[#D97706] text-sm font-semibold text-white hover:bg-[#B45309] disabled:opacity-50 active:scale-[0.98] transition-all tabular-nums cursor-pointer"
+                className="flex-1 h-11 rounded-xl bg-[#D97706] text-sm font-bold text-white hover:bg-[#B45309] disabled:opacity-50 active:scale-[0.98] transition-all tabular-nums cursor-pointer select-none"
               >
                 {product.inStock
                   ? `${editingItem ? 'Update Item' : 'Add to Cart'} · ${formatINR(unitTotal * qty)}`

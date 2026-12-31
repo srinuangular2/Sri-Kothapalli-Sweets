@@ -7,6 +7,7 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
+  User,
   X,
 } from 'lucide-react';
 import type { CategorySlug, DeliveryZone } from '../types.ts';
@@ -14,6 +15,8 @@ import { STORE_INFO } from '../data/seed.ts';
 import { useStore } from '../store/useStore.ts';
 import { buildWhatsAppUrl, formatINR } from '../lib/format.ts';
 import { BrandLogo } from './BrandLogo.tsx';
+import { BottomSheet } from './BottomSheet.tsx';
+import { triggerHaptic } from '../utils/haptics.ts';
 
 const ANNOUNCEMENTS = [
   'Free Delivery above ₹499 in Rajahmundry · Fresh Daily Batches from Danavaipeta',
@@ -52,16 +55,19 @@ export const Header: React.FC<HeaderProps> = ({
     searchQuery,
     setSearchQuery,
     selectedCategory,
+    user,
   } = useStore();
 
   const [tickerIdx, setTickerIdx] = useState(0);
   const [tickerVisible, setTickerVisible] = useState(true);
   const [locOpen, setLocOpen] = useState(false);
+  const [mobileLocSheetOpen, setMobileLocSheetOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [localSearch, setLocalSearch] = useState(searchQuery);
   const locRef = useRef<HTMLDivElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
 
+  const shortArea = selectedArea.split('/')[0]?.trim() || 'Danavaipeta';
   const itemCount = cart.reduce((s, i) => s + i.quantity, 0);
   const subtotal = cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
 
@@ -145,9 +151,9 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      {/* Slim rotating announcement ticker */}
+      {/* Slim rotating announcement ticker (Desktop only) */}
       {tickerVisible && (
-        <div className="bg-[#7F1D1D] text-[#FFFBF5]">
+        <div className="hidden md:block bg-[#7F1D1D] text-[#FFFBF5]">
           <div className="mx-auto flex h-8 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 text-[11px] sm:text-xs font-medium">
             <div className="flex-1 overflow-hidden text-center">
               <AnimatePresence mode="wait">
@@ -195,9 +201,140 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       )}
 
-      {/* Sticky main header */}
-      <header className="sticky top-0 z-40 border-b border-[#291B12]/10 bg-[#FFFBF5]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 md:h-16 max-w-7xl items-center justify-between gap-3 md:gap-5 px-4 sm:px-6 lg:px-8">
+      {/* Native Mobile App Header (56px, safe-area aware, < 768px only) */}
+      <header className="sticky top-0 z-40 border-b border-[#291B12]/8 bg-white/95 backdrop-blur-md md:hidden pt-[env(safe-area-inset-top)]">
+        <div className="flex h-14 items-center justify-between gap-2 px-3">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(10);
+              setMobileLocSheetOpen(true);
+            }}
+            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-xl px-1.5 text-left active:scale-[0.98] transition-transform duration-100 select-none cursor-pointer"
+            aria-label="Select delivery location"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FEF3C7] text-[#D97706]">
+              <MapPin className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="flex items-center gap-0.5 text-[11px] font-medium text-[#6B5344]">
+                Delivering to
+              </span>
+              <span className="flex items-center gap-0.5 text-[14px] font-bold text-[#291B12]">
+                <span className="truncate max-w-[170px]">{shortArea}</span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-[#D97706]" />
+              </span>
+            </span>
+          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(10);
+                setActiveView('menu');
+                window.setTimeout(() => searchInputRef?.current?.focus(), 140);
+              }}
+              aria-label="Search sweets, snacks, and juices"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[#291B12] hover:bg-[#F7EFE2] active:scale-95 transition-transform duration-100 select-none cursor-pointer"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(10);
+                setActiveView('profile');
+              }}
+              aria-label="My account"
+              className={`flex h-11 w-11 items-center justify-center rounded-full active:scale-95 transition-transform duration-100 select-none cursor-pointer ${
+                activeView === 'profile'
+                  ? 'bg-[#FEF3C7] text-[#B45309]'
+                  : 'text-[#291B12] hover:bg-[#F7EFE2]'
+              }`}
+            >
+              {user ? (
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#291B12] text-[11px] font-bold text-[#FCD34D]">
+                  {user.name.slice(0, 1).toUpperCase()}
+                </span>
+              ) : (
+                <User className="h-5 w-5" />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile Location Picker Bottom Sheet */}
+      <BottomSheet
+        open={mobileLocSheetOpen}
+        onClose={() => setMobileLocSheetOpen(false)}
+        title="Select Delivery Location"
+        subtitle="Rajamahendravaram hyperlocal zones · Fresh from Danavaipeta"
+      >
+        <div className="p-4 space-y-2">
+          {zones
+            .filter((z) => z.active)
+            .map((z) => {
+              const active = z.pincode === selectedPincode;
+              return (
+                <button
+                  key={z.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setLocation(z.pincode, z.areaName);
+                    setMobileLocSheetOpen(false);
+                  }}
+                  className={`flex w-full min-h-[56px] items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left active:scale-[0.98] transition-all cursor-pointer select-none ${
+                    active
+                      ? 'border-[#D97706] bg-[#FEF3C7]/60'
+                      : 'border-[#291B12]/10 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                        active ? 'bg-[#D97706] text-white' : 'bg-[#F7EFE2] text-[#6B5344]'
+                      }`}
+                    >
+                      <MapPin className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#291B12] truncate">
+                        {z.areaName}
+                      </p>
+                      <p className="text-xs text-[#6B5344] tabular-nums">
+                        {z.pincode} · ETA {z.etaMinutes} · Min {formatINR(z.minOrderValue)}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-xs font-bold text-[#15803D] tabular-nums">
+                    {z.deliveryFee === 0 ? 'FREE' : formatINR(z.deliveryFee)}
+                  </span>
+                </button>
+              );
+            })}
+
+          <div className="pt-2 border-t border-[#291B12]/10">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileLocSheetOpen(false);
+                setActiveView('admin');
+              }}
+              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl text-xs font-semibold text-[#7F1D1D] hover:bg-[#FEF2F2] active:scale-95 transition-transform cursor-pointer"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Open Store Partner Admin
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Sticky main header (Desktop >= 768px only) */}
+      <header className="hidden md:block sticky top-0 z-40 border-b border-[#291B12]/10 bg-[#FFFBF5]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-5 px-4 sm:px-6 lg:px-8">
           {/* Brand Logo */}
           <button
             type="button"
@@ -355,36 +492,6 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             )}
           </button>
-        </div>
-
-        {/* Compact mobile area + search note inside header area */}
-        <div className="flex items-center justify-between border-t border-[#291B12]/6 px-4 py-1.5 text-[11px] md:hidden bg-[#FFFBF5]">
-          <button
-            type="button"
-            onClick={() => setLocOpen((o) => !o)}
-            className="inline-flex items-center gap-1 text-[#291B12] font-medium truncate cursor-pointer"
-          >
-            <MapPin className="h-3 w-3 text-[#D97706] shrink-0" />
-            <span className="truncate">
-              {selectedArea} ({selectedPincode})
-            </span>
-          </button>
-          <div className="flex items-center gap-3 shrink-0 ml-2">
-            <button
-              type="button"
-              onClick={() => setActiveView('admin')}
-              className="text-[#7F1D1D] font-semibold cursor-pointer"
-            >
-              Admin
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView('profile')}
-              className="text-[#B45309] font-semibold cursor-pointer"
-            >
-              Account
-            </button>
-          </div>
         </div>
       </header>
     </>

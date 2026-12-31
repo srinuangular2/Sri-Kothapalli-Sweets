@@ -183,7 +183,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const currentIdx = STEPS.findIndex((s) => s.status === activeOrder.status);
 
   return (
-    <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 pb-24 md:pb-12">
+    <section className="mx-auto max-w-6xl px-4 py-6 md:py-8 sm:px-6 lg:px-8 pb-8 md:pb-12">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#291B12]/10 pb-5">
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#291B12]">
